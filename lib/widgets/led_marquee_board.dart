@@ -196,6 +196,20 @@ class _LedMarqueeBoardState extends State<LedMarqueeBoard>
   }
 }
 
+class _MarqueeBand {
+  const _MarqueeBand({
+    required this.text,
+    required this.fontSize,
+    required this.rect,
+    required this.isPlaceholder,
+  });
+
+  final String text;
+  final double fontSize;
+  final Rect rect;
+  final bool isPlaceholder;
+}
+
 class _Star {
   const _Star(this.nx, this.ny, this.size, this.phase, this.speed);
   final double nx;
@@ -338,69 +352,34 @@ class _LedBoardPainter extends CustomPainter {
   }
 
   void _drawMarqueeText(Canvas canvas, Size size, Rect bounds) {
-    final rawText = config.text;
-    final isPlaceholder = rawText.trim().isEmpty;
-    final displayText = isPlaceholder ? '請輸入跑馬燈文字' : rawText;
-
-    final isHorizontal = config.direction == ScrollDirection.left ||
-        config.direction == ScrollDirection.right;
-    final normalizedText =
-        isHorizontal ? displayText.replaceAll('\n', '  ') : displayText;
-
-    final fontSize =
-        (size.height * config.fontSizeFactor * 0.72).clamp(16.0, size.height * 0.92);
-
     final blinkAlpha = _computeBlinkAlpha();
     if (blinkAlpha <= 0.01) return;
 
     final fontFamily = _resolveFontFamily(config.fontStyle);
-    final textShader = _buildTextShader(size, blinkAlpha, isPlaceholder);
-    final solidColor = isPlaceholder
-        ? config.textColor.withValues(alpha: 0.35 * blinkAlpha)
-        : config.textColor.withValues(alpha: blinkAlpha);
+    final isHorizontal = config.direction == ScrollDirection.left ||
+        config.direction == ScrollDirection.right;
+    final isVertical = config.direction == ScrollDirection.up ||
+        config.direction == ScrollDirection.down;
+
+    final bands = _buildMarqueeBands(size, isHorizontal: isHorizontal);
+    final anyNonPlaceholder = bands.any((b) => !b.isPlaceholder);
+    final primaryFontSize = bands.first.fontSize;
+    final textShader = _buildTextShader(size, blinkAlpha, !anyNonPlaceholder);
     final isLightBg = LedMarqueeBoard.isLightBackground(config.backgroundColor);
 
     if (isLightBg) {
-      List<Shadow>? textShadows;
-      if (!isPlaceholder && config.glowIntensity > 0.02) {
-        final isLightText = config.textColorMode == TextColorMode.solid &&
-            config.textColor.computeLuminance() > 0.55;
-        if (isLightText) {
-          textShadows = [
-            Shadow(
-              color: Colors.black.withValues(
-                alpha: ((0.45 + config.glowIntensity * 0.35) * blinkAlpha)
-                    .clamp(0.0, 0.85),
-              ),
-              offset: const Offset(0, 1.5),
-              blurRadius: 3.0 + config.glowIntensity * 4.0,
-            ),
-          ];
-        } else {
-          textShadows = [
-            Shadow(
-              color: Colors.black.withValues(
-                alpha: ((0.12 + config.glowIntensity * 0.16) * blinkAlpha)
-                    .clamp(0.0, 0.45),
-              ),
-              offset: Offset(0, math.max(1.0, fontSize * 0.022)),
-              blurRadius: 2.0 + config.glowIntensity * 4.0,
-            ),
-          ];
-        }
-      }
-
-      final mainPainter = _layoutTextPainter(
-        normalizedText,
-        fontSize,
-        fontFamily,
-        color: textShader == null ? solidColor : null,
-        foreground: textShader != null ? (Paint()..shader = textShader) : null,
-        shadows: textShadows,
-        maxWidth: isHorizontal ? double.infinity : size.width * 0.9,
+      _paintBandsPass(
+        canvas,
+        size,
+        bands,
+        fontFamily: fontFamily,
+        isHorizontal: isHorizontal,
+        isVertical: isVertical,
+        blinkAlpha: blinkAlpha,
+        shader: textShader,
+        shadowsForFont: (fontSize, isPlaceholder) =>
+            _buildLightShadows(fontSize, blinkAlpha, isPlaceholder),
       );
-      _paintScrolledCopies(canvas, size, mainPainter);
-
       if (config.ledMatrixEnabled && dotTile != null) {
         _drawLightSignboardGrid(canvas, size, dotTile!.width.toDouble());
       }
@@ -408,69 +387,63 @@ class _LedBoardPainter extends CustomPainter {
     }
 
     // Outer ambient bloom pass (unmasked) for realistic LED light bleed.
-    if (config.glowIntensity > 0.02 && !isPlaceholder) {
-      final bloomAlpha = (config.glowIntensity * 0.32 * blinkAlpha).clamp(0.0, 1.0);
-      final bloomPaint = Paint()
-        ..maskFilter = MaskFilter.blur(
+    if (config.glowIntensity > 0.02 && anyNonPlaceholder) {
+      final bloomAlpha =
+          (config.glowIntensity * 0.32 * blinkAlpha).clamp(0.0, 1.0);
+      final bloomShader = textShader != null
+          ? _buildTextShader(size, bloomAlpha, false)
+          : null;
+      _paintBandsPass(
+        canvas,
+        size,
+        bands.where((b) => !b.isPlaceholder).toList(),
+        fontFamily: fontFamily,
+        isHorizontal: isHorizontal,
+        isVertical: isVertical,
+        blinkAlpha: bloomAlpha,
+        shader: bloomShader,
+        maskFilter: MaskFilter.blur(
           BlurStyle.normal,
           6.0 + config.glowIntensity * 16.0,
-        );
-      if (textShader != null) {
-        bloomPaint.shader = _buildTextShader(size, bloomAlpha, false);
-      } else {
-        bloomPaint.color = config.textColor.withValues(alpha: bloomAlpha);
-      }
-
-      final bloomPainter = _layoutTextPainter(
-        normalizedText,
-        fontSize,
-        fontFamily,
-        foreground: bloomPaint,
-        maxWidth: isHorizontal ? double.infinity : size.width * 0.9,
+        ),
       );
-      _paintScrolledCopies(canvas, size, bloomPainter);
     }
-
-    final mainPainter = _layoutTextPainter(
-      normalizedText,
-      fontSize,
-      fontFamily,
-      color: textShader == null ? solidColor : null,
-      foreground: textShader != null ? (Paint()..shader = textShader) : null,
-      maxWidth: isHorizontal ? double.infinity : size.width * 0.9,
-    );
 
     if (config.ledMatrixEnabled && dotTile != null) {
       canvas.saveLayer(bounds, Paint());
 
       // Inner LED core glow inside the dot mask.
-      if (config.glowIntensity > 0.05 && !isPlaceholder) {
-        final innerGlowPaint = Paint()
-          ..maskFilter = MaskFilter.blur(
+      if (config.glowIntensity > 0.05 && anyNonPlaceholder) {
+        final innerAlpha = (0.6 * blinkAlpha).clamp(0.0, 1.0);
+        final innerShader = textShader != null
+            ? _buildTextShader(size, innerAlpha, false)
+            : null;
+        _paintBandsPass(
+          canvas,
+          size,
+          bands.where((b) => !b.isPlaceholder).toList(),
+          fontFamily: fontFamily,
+          isHorizontal: isHorizontal,
+          isVertical: isVertical,
+          blinkAlpha: innerAlpha,
+          shader: innerShader,
+          maskFilter: MaskFilter.blur(
             BlurStyle.normal,
             2.0 + config.glowIntensity * 6.0,
-          );
-        if (textShader != null) {
-          innerGlowPaint.shader = _buildTextShader(
-            size,
-            (0.6 * blinkAlpha).clamp(0.0, 1.0),
-            false,
-          );
-        } else {
-          innerGlowPaint.color =
-              config.textColor.withValues(alpha: 0.6 * blinkAlpha);
-        }
-        final innerGlowPainter = _layoutTextPainter(
-          normalizedText,
-          fontSize,
-          fontFamily,
-          foreground: innerGlowPaint,
-          maxWidth: isHorizontal ? double.infinity : size.width * 0.9,
+          ),
         );
-        _paintScrolledCopies(canvas, size, innerGlowPainter);
       }
 
-      _paintScrolledCopies(canvas, size, mainPainter);
+      _paintBandsPass(
+        canvas,
+        size,
+        bands,
+        fontFamily: fontFamily,
+        isHorizontal: isHorizontal,
+        isVertical: isVertical,
+        blinkAlpha: blinkAlpha,
+        shader: textShader,
+      );
 
       final maskShader = ui.ImageShader(
         dotTile!,
@@ -486,7 +459,163 @@ class _LedBoardPainter extends CustomPainter {
       );
       canvas.restore();
     } else {
-      _paintScrolledCopies(canvas, size, mainPainter);
+      _paintBandsPass(
+        canvas,
+        size,
+        bands,
+        fontFamily: fontFamily,
+        isHorizontal: isHorizontal,
+        isVertical: isVertical,
+        blinkAlpha: blinkAlpha,
+        shader: textShader,
+      );
+    }
+    assert(primaryFontSize > 0);
+  }
+
+  List<_MarqueeBand> _buildMarqueeBands(
+    Size size, {
+    required bool isHorizontal,
+  }) {
+    String normalize(String s) => isHorizontal ? s.replaceAll('\n', '  ') : s;
+
+    if (!config.hasSubtitle) {
+      final isPlaceholder = config.text.trim().isEmpty;
+      final display = isPlaceholder ? '請輸入跑馬燈文字' : config.text;
+      final fontSize = (size.height * config.fontSizeFactor * 0.72)
+          .clamp(16.0, size.height * 0.92);
+      return [
+        _MarqueeBand(
+          text: normalize(display),
+          fontSize: fontSize,
+          rect: Offset.zero & size,
+          isPlaceholder: isPlaceholder,
+        ),
+      ];
+    }
+
+    final topHeight = size.height * 0.58;
+    final bottomHeight = size.height - topHeight;
+    final topRect = Rect.fromLTWH(0, 0, size.width, topHeight);
+    final bottomRect = Rect.fromLTWH(0, topHeight, size.width, bottomHeight);
+
+    final topPlaceholder = config.text.trim().isEmpty;
+    final topText = topPlaceholder ? '請輸入上排文字' : config.text;
+    final topFontSize =
+        (topHeight * config.fontSizeFactor * 0.78).clamp(14.0, topHeight * 0.88);
+    final bottomFontSize = (topFontSize * config.subtitleScale)
+        .clamp(12.0, bottomHeight * 0.86);
+
+    return [
+      _MarqueeBand(
+        text: normalize(topText),
+        fontSize: topFontSize,
+        rect: topRect,
+        isPlaceholder: topPlaceholder,
+      ),
+      _MarqueeBand(
+        text: normalize(config.subtitleText),
+        fontSize: bottomFontSize,
+        rect: bottomRect,
+        isPlaceholder: false,
+      ),
+    ];
+  }
+
+  List<Shadow>? _buildLightShadows(
+    double fontSize,
+    double blinkAlpha,
+    bool isPlaceholder,
+  ) {
+    if (isPlaceholder || config.glowIntensity <= 0.02) return null;
+    final isLightText = config.textColorMode == TextColorMode.solid &&
+        config.textColor.computeLuminance() > 0.55;
+    if (isLightText) {
+      return [
+        Shadow(
+          color: Colors.black.withValues(
+            alpha: ((0.45 + config.glowIntensity * 0.35) * blinkAlpha)
+                .clamp(0.0, 0.85),
+          ),
+          offset: const Offset(0, 1.5),
+          blurRadius: 3.0 + config.glowIntensity * 4.0,
+        ),
+      ];
+    }
+    return [
+      Shadow(
+        color: Colors.black.withValues(
+          alpha: ((0.12 + config.glowIntensity * 0.16) * blinkAlpha)
+              .clamp(0.0, 0.45),
+        ),
+        offset: Offset(0, math.max(1.0, fontSize * 0.022)),
+        blurRadius: 2.0 + config.glowIntensity * 4.0,
+      ),
+    ];
+  }
+
+  void _paintBandsPass(
+    Canvas canvas,
+    Size size,
+    List<_MarqueeBand> bands, {
+    required String? fontFamily,
+    required bool isHorizontal,
+    required bool isVertical,
+    required double blinkAlpha,
+    Shader? shader,
+    MaskFilter? maskFilter,
+    List<Shadow>? Function(double fontSize, bool isPlaceholder)? shadowsForFont,
+  }) {
+    if (bands.isEmpty) return;
+
+    TextPainter buildPainter(_MarqueeBand band) {
+      final effectiveAlpha =
+          band.isPlaceholder ? (0.35 * blinkAlpha) : blinkAlpha;
+      Paint? foreground;
+      Color? color;
+      if (shader != null || maskFilter != null) {
+        final p = Paint();
+        if (shader != null) {
+          p.shader = shader;
+        } else {
+          p.color = config.textColor.withValues(alpha: effectiveAlpha);
+        }
+        if (maskFilter != null) {
+          p.maskFilter = maskFilter;
+        }
+        foreground = p;
+      } else {
+        color = config.textColor.withValues(alpha: effectiveAlpha);
+      }
+
+      return _layoutTextPainter(
+        band.text,
+        band.fontSize,
+        fontFamily,
+        color: color,
+        foreground: foreground,
+        shadows: shadowsForFont?.call(band.fontSize, band.isPlaceholder),
+        maxWidth: isHorizontal ? double.infinity : size.width * 0.9,
+      );
+    }
+
+    if (bands.length == 1 && !config.hasSubtitle) {
+      _paintScrolledCopies(canvas, size, buildPainter(bands.first));
+      return;
+    }
+
+    if (isVertical && bands.length == 2) {
+      _paintTwoRowVertical(
+        canvas,
+        size,
+        buildPainter(bands[0]),
+        buildPainter(bands[1]),
+      );
+      return;
+    }
+
+    for (final band in bands) {
+      _paintBandHorizontal(canvas, band.rect, buildPainter(band), size);
     }
   }
 
@@ -534,6 +663,78 @@ class _LedBoardPainter extends CustomPainter {
     );
     tp.layout(minWidth: 0, maxWidth: maxWidth);
     return tp;
+  }
+
+  void _paintBandHorizontal(
+    Canvas canvas,
+    Rect band,
+    TextPainter tp,
+    Size boardSize,
+  ) {
+    final textW = tp.width;
+    final textH = tp.height;
+    if (textW <= 0 || textH <= 0) return;
+
+    canvas.save();
+    canvas.clipRect(band);
+    final y = band.top + (band.height - textH) * 0.5;
+
+    // Mode A: 獨立滾動 — 放得下就置中不動，超出寬度才各自循環捲動
+    if (config.direction == ScrollDirection.staticCenter ||
+        textW <= band.width * 0.92) {
+      tp.paint(canvas, Offset(band.left + (band.width - textW) * 0.5, y));
+      canvas.restore();
+      return;
+    }
+
+    final offsetPx = scrollOffsetUnits * boardSize.height;
+    final gap = band.width * 0.25 + tp.preferredLineHeight * 0.6;
+    final cycle = textW + gap;
+    final shift = offsetPx % cycle;
+    final startX = config.direction == ScrollDirection.left
+        ? (band.width * 0.10) - shift
+        : (band.width * 0.10) + shift;
+    final minK = ((-textW - startX) / cycle).floor() - 1;
+    final maxK = ((band.width + textW - startX) / cycle).ceil() + 1;
+    for (int k = minK; k <= maxK; k++) {
+      final x = band.left + startX + k * cycle;
+      if (x + textW >= band.left - 4 && x <= band.right + 4) {
+        tp.paint(canvas, Offset(x, y));
+      }
+    }
+    canvas.restore();
+  }
+
+  void _paintTwoRowVertical(
+    Canvas canvas,
+    Size size,
+    TextPainter topTp,
+    TextPainter botTp,
+  ) {
+    final rowGap = math.max(6.0, size.height * 0.04);
+    final blockH = topTp.height + rowGap + botTp.height;
+    if (blockH <= 0) return;
+
+    final offsetPx = scrollOffsetUnits * size.height;
+    final vGap = size.height * 0.35 + topTp.preferredLineHeight * 0.5;
+    final vCycle = blockH + vGap;
+    final shift = offsetPx % vCycle;
+    final startY = config.direction == ScrollDirection.up
+        ? (size.height - blockH) * 0.5 - shift
+        : (size.height - blockH) * 0.5 + shift;
+
+    final minK = ((-blockH - startY) / vCycle).floor() - 1;
+    final maxK = ((size.height + blockH - startY) / vCycle).ceil() + 1;
+    for (int k = minK; k <= maxK; k++) {
+      final y = startY + k * vCycle;
+      if (y + blockH >= -4 && y <= size.height + 4) {
+        topTp.paint(canvas, Offset((size.width - topTp.width) * 0.5, y));
+        botTp.paint(
+          canvas,
+          Offset((size.width - botTp.width) * 0.5, y + topTp.height + rowGap),
+        );
+      }
+    }
   }
 
   void _paintScrolledCopies(Canvas canvas, Size size, TextPainter tp) {

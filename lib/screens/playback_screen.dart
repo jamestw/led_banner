@@ -147,20 +147,35 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
 
   Future<void> _showQuickEditTextDialog() async {
     _hudTimer?.cancel();
-    final controller = TextEditingController(text: _config.text);
-    final updated = await showDialog<String>(
+    final titleCtrl = TextEditingController(text: _config.text);
+    final subtitleCtrl = TextEditingController(text: _config.subtitleText);
+    final updated = await showDialog<(String, String)>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF151925),
         title: const Text('快速修改文字'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          minLines: 1,
-          decoration: const InputDecoration(
-            hintText: '輸入跑馬燈內容...',
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: titleCtrl,
+              autofocus: true,
+              maxLines: 1,
+              decoration: const InputDecoration(
+                labelText: '上排主標題',
+                hintText: '輸入跑馬燈內容...',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: subtitleCtrl,
+              maxLines: 1,
+              decoration: const InputDecoration(
+                labelText: '下排副標（選填）',
+                hintText: '留空即恢復單排顯示',
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -168,16 +183,18 @@ class _PlaybackScreenState extends State<PlaybackScreen> {
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            onPressed: () =>
+                Navigator.of(ctx).pop((titleCtrl.text, subtitleCtrl.text)),
             child: const Text('確定'),
           ),
         ],
       ),
     );
-    controller.dispose();
+    titleCtrl.dispose();
+    subtitleCtrl.dispose();
     if (updated != null && mounted) {
       setState(() {
-        _config = _config.copyWith(text: updated);
+        _config = _config.copyWith(text: updated.$1, subtitleText: updated.$2);
       });
     }
     _scheduleHudHide();
