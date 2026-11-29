@@ -53,6 +53,8 @@ enum ScrollDirection {
 class LedBannerConfig {
   const LedBannerConfig({
     required this.text,
+    this.subtitleText = '',
+    this.subtitleScale = 0.65,
     required this.fontSizeFactor,
     required this.isBold,
     required this.isItalic,
@@ -80,6 +82,8 @@ class LedBannerConfig {
   factory LedBannerConfig.defaults() {
     return const LedBannerConfig(
       text: '✨ 全場一起嗨起來！ ✨',
+      subtitleText: '',
+      subtitleScale: 0.65,
       fontSizeFactor: 0.72,
       isBold: true,
       isItalic: false,
@@ -106,6 +110,8 @@ class LedBannerConfig {
   }
 
   final String text;
+  final String subtitleText;
+  final double subtitleScale;
   final double fontSizeFactor;
   final bool isBold;
   final bool isItalic;
@@ -129,8 +135,12 @@ class LedBannerConfig {
   final Color borderColor;
   final double brightness;
 
+  bool get hasSubtitle => subtitleText.trim().isNotEmpty;
+
   LedBannerConfig copyWith({
     String? text,
+    String? subtitleText,
+    double? subtitleScale,
     double? fontSizeFactor,
     bool? isBold,
     bool? isItalic,
@@ -156,6 +166,8 @@ class LedBannerConfig {
   }) {
     return LedBannerConfig(
       text: text ?? this.text,
+      subtitleText: subtitleText ?? this.subtitleText,
+      subtitleScale: (subtitleScale ?? this.subtitleScale).clamp(0.40, 0.95),
       fontSizeFactor: (fontSizeFactor ?? this.fontSizeFactor).clamp(0.35, 1.0),
       isBold: isBold ?? this.isBold,
       isItalic: isItalic ?? this.isItalic,
@@ -185,6 +197,8 @@ class LedBannerConfig {
   Map<String, dynamic> toJson() {
     return {
       'text': text,
+      'subtitleText': subtitleText,
+      'subtitleScale': subtitleScale,
       'fontSizeFactor': fontSizeFactor,
       'isBold': isBold,
       'isItalic': isItalic,
@@ -234,6 +248,15 @@ class LedBannerConfig {
 
     return LedBannerConfig(
       text: json['text'] is String ? json['text'] as String : fallback.text,
+      subtitleText: json['subtitleText'] is String
+          ? json['subtitleText'] as String
+          : fallback.subtitleText,
+      subtitleScale: parseDouble(
+        json['subtitleScale'],
+        fallback.subtitleScale,
+        0.40,
+        0.95,
+      ),
       fontSizeFactor: parseDouble(
         json['fontSizeFactor'],
         fallback.fontSizeFactor,
@@ -328,6 +351,8 @@ class LedBannerConfig {
     if (identical(this, other)) return true;
     return other is LedBannerConfig &&
         other.text == text &&
+        other.subtitleText == subtitleText &&
+        other.subtitleScale == subtitleScale &&
         other.fontSizeFactor == fontSizeFactor &&
         other.isBold == isBold &&
         other.isItalic == isItalic &&
@@ -355,6 +380,8 @@ class LedBannerConfig {
   @override
   int get hashCode => Object.hashAll([
         text,
+        subtitleText,
+        subtitleScale,
         fontSizeFactor,
         isBold,
         isItalic,

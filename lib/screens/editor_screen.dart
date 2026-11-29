@@ -26,7 +26,11 @@ class _EditorScreenState extends State<EditorScreen>
   late final BannerStorage _storage;
   late final TabController _tabController;
   late final TextEditingController _textController;
+  late final TextEditingController _subtitleController;
+  late final FocusNode _titleFocusNode;
+  late final FocusNode _subtitleFocusNode;
 
+  bool _editingSubtitle = false;
   LedBannerConfig _config = LedBannerConfig.defaults();
   List<BannerPreset> _favorites = [];
   List<BannerPreset> _history = [];
@@ -40,6 +44,15 @@ class _EditorScreenState extends State<EditorScreen>
     _storage = widget.storage ?? BannerStorage();
     _tabController = TabController(length: 4, vsync: this);
     _textController = TextEditingController(text: _config.text);
+    _subtitleController = TextEditingController(text: _config.subtitleText);
+    _titleFocusNode = FocusNode()
+      ..addListener(() {
+        if (_titleFocusNode.hasFocus) _editingSubtitle = false;
+      });
+    _subtitleFocusNode = FocusNode()
+      ..addListener(() {
+        if (_subtitleFocusNode.hasFocus) _editingSubtitle = true;
+      });
     _loadInitialData();
   }
 
@@ -52,6 +65,7 @@ class _EditorScreenState extends State<EditorScreen>
       if (!_userModifiedBeforeLoad) {
         _config = loadedConfig;
         _textController.text = loadedConfig.text;
+        _subtitleController.text = loadedConfig.subtitleText;
       }
       _favorites = loadedFavorites;
       _history = loadedHistory;
@@ -63,6 +77,9 @@ class _EditorScreenState extends State<EditorScreen>
     _saveTimer?.cancel();
     _tabController.dispose();
     _textController.dispose();
+    _subtitleController.dispose();
+    _titleFocusNode.dispose();
+    _subtitleFocusNode.dispose();
     super.dispose();
   }
 
@@ -70,11 +87,20 @@ class _EditorScreenState extends State<EditorScreen>
     _userModifiedBeforeLoad = true;
     setState(() {
       _config = next;
-      if (syncTextField && _textController.text != next.text) {
-        _textController.value = TextEditingValue(
-          text: next.text,
-          selection: TextSelection.collapsed(offset: next.text.length),
-        );
+      if (syncTextField) {
+        if (_textController.text != next.text) {
+          _textController.value = TextEditingValue(
+            text: next.text,
+            selection: TextSelection.collapsed(offset: next.text.length),
+          );
+        }
+        if (_subtitleController.text != next.subtitleText) {
+          _subtitleController.value = TextEditingValue(
+            text: next.subtitleText,
+            selection:
+                TextSelection.collapsed(offset: next.subtitleText.length),
+          );
+        }
       }
     });
     _saveTimer?.cancel();
@@ -84,18 +110,24 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   void _insertEmoji(String emoji) {
-    final text = _textController.text;
-    final selection = _textController.selection;
+    final targetController =
+        _editingSubtitle ? _subtitleController : _textController;
+    final text = targetController.text;
+    final selection = targetController.selection;
     final start =
         selection.isValid && selection.start >= 0 ? selection.start : text.length;
     final end =
         selection.isValid && selection.end >= 0 ? selection.end : text.length;
     final updated = text.replaceRange(start, end, emoji);
-    _textController.value = TextEditingValue(
+    targetController.value = TextEditingValue(
       text: updated,
       selection: TextSelection.collapsed(offset: start + emoji.length),
     );
-    _updateConfig(_config.copyWith(text: updated));
+    _updateConfig(
+      _editingSubtitle
+          ? _config.copyWith(subtitleText: updated)
+          : _config.copyWith(text: updated),
+    );
   }
 
   Future<void> _openFullScreen() async {
@@ -434,22 +466,48 @@ class _EditorScreenState extends State<EditorScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
+            key: const ValueKey('primary_text_field'),
             controller: _textController,
+            focusNode: _titleFocusNode,
             onChanged: (value) => _updateConfig(_config.copyWith(text: value)),
-            maxLines: 2,
-            minLines: 1,
+            maxLines: 1,
             decoration: InputDecoration(
-              hintText: '輸入想顯示的文字、應援口號或 Emoji...',
+              hintText: '上排主標題（下排留空即單排顯示）',
               isDense: true,
               border: InputBorder.none,
               prefixIcon: const Icon(Icons.text_fields_rounded, size: 20),
               suffixIcon: _textController.text.isNotEmpty
                   ? IconButton(
-                      tooltip: '清除文字',
+                      tooltip: '清除上排文字',
                       icon: const Icon(Icons.clear_rounded, size: 18),
                       onPressed: () {
                         _textController.clear();
                         _updateConfig(_config.copyWith(text: ''));
+                      },
+                    )
+                  : null,
+            ),
+          ),
+          const Divider(height: 1, color: Colors.white10),
+          TextField(
+            key: const ValueKey('subtitle_text_field'),
+            controller: _subtitleController,
+            focusNode: _subtitleFocusNode,
+            onChanged: (value) =>
+                _updateConfig(_config.copyWith(subtitleText: value)),
+            maxLines: 1,
+            decoration: InputDecoration(
+              hintText: '下排副標（選填，輸入即啟用雙排獨立滾動）',
+              isDense: true,
+              border: InputBorder.none,
+              prefixIcon: const Icon(Icons.subtitles_outlined, size: 20),
+              suffixIcon: _subtitleController.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: '清除下排文字',
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      onPressed: () {
+                        _subtitleController.clear();
+                        _updateConfig(_config.copyWith(subtitleText: ''));
                       },
                     )
                   : null,
@@ -539,6 +597,14 @@ class _EditorScreenState extends State<EditorScreen>
           min: 0.35,
           max: 1.0,
           onChanged: (v) => _updateConfig(_config.copyWith(fontSizeFactor: v)),
+        ),
+        _SliderRow(
+          label: '下排比例',
+          valueText: '${(_config.subtitleScale * 100).round()}%',
+          value: _config.subtitleScale,
+          min: 0.40,
+          max: 0.95,
+          onChanged: (v) => _updateConfig(_config.copyWith(subtitleScale: v)),
         ),
         Wrap(
           spacing: 8,

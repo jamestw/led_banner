@@ -22,6 +22,8 @@ void main() {
   test('LedBannerConfig and BannerPreset JSON round-trip', () {
     const original = LedBannerConfig(
       text: '測試應援 🎤✨',
+      subtitleText: '下排副標測試・T2 3號出口',
+      subtitleScale: 0.58,
       fontSizeFactor: 0.85,
       isBold: false,
       isItalic: true,
@@ -48,6 +50,14 @@ void main() {
 
     final decoded = LedBannerConfig.fromJson(original.toJson());
     expect(decoded, equals(original));
+
+    // Legacy JSON without subtitle fields should decode cleanly with defaults
+    final legacyJson = original.toJson()
+      ..remove('subtitleText')
+      ..remove('subtitleScale');
+    final decodedLegacy = LedBannerConfig.fromJson(legacyJson);
+    expect(decodedLegacy.subtitleText, '');
+    expect(decodedLegacy.subtitleScale, 0.65);
 
     final preset = BannerPreset(
       id: 'p1',
@@ -78,9 +88,19 @@ void main() {
     expect(find.text('動態'), findsOneWidget);
     expect(find.text('模板'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), '台北小巨蛋見！');
+    await tester.enterText(
+      find.byKey(const ValueKey('primary_text_field')),
+      '台北小巨蛋見！',
+    );
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('台北小巨蛋見！'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('subtitle_text_field')),
+      'B1 特區 3 排 12 號',
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('B1 特區 3 排 12 號'), findsOneWidget);
 
     await tester.tap(find.text('燈效'));
     await pumpFrames(tester);
@@ -229,5 +249,41 @@ void main() {
     );
     await pumpFrames(tester, count: 5);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Two-row mode renders across directions and light/dark themes without overflow',
+      (WidgetTester tester) async {
+    final base = LedBannerConfig.defaults().copyWith(
+      text: '✈️ MR. WANG 王小明',
+      subtitleText:
+          '桃園機場 T2 入境大廳 3 號出口接機 ｜ 航班 BR198 ｜ 安心行專車 ABC-8899 請由此集合',
+      subtitleScale: 0.60,
+    );
+
+    for (final dir in [
+      ScrollDirection.left,
+      ScrollDirection.right,
+      ScrollDirection.up,
+      ScrollDirection.staticCenter,
+    ]) {
+      for (final bg in [const Color(0xFF05070D), const Color(0xFFFFFFFF)]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 900,
+                height: 360,
+                child: LedMarqueeBoard(
+                  config: base.copyWith(direction: dir, backgroundColor: bg),
+                ),
+              ),
+            ),
+          ),
+        );
+        await pumpFrames(tester, count: 4);
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 }
